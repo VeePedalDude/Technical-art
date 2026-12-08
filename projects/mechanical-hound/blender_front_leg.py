@@ -84,10 +84,78 @@ def texture(mat, color, scar):
     links.new(bump.outputs["Normal"],bsdf.inputs["Normal"])
 
 
+def carapace_scale(name, start, end, width, depth, mat, parent):
+    start, end = Vector(start), Vector(end)
+    tangent = (end-start).normalized()
+    sideways = tangent.cross(Vector((0, 1, 0))).normalized()
+    normal = sideways.cross(tangent)
+    rings = ((0, .08), (.18, .76), (.39, 1), (.62, .81), (.82, .46), (1, .025))
+    count = 16
+    vertices = []
+    for t, radius in rings:
+        center = start.lerp(end,t)-normal*(.06*math.sin(math.pi*t))
+        for i in range(count):
+            angle = i*math.tau/count
+            vertices.append(center+radius*(sideways*width*math.cos(angle)
+                           +normal*depth*math.sin(angle)))
+    faces = [tuple(range(count-1,-1,-1))]
+    for j in range(len(rings)-1):
+        for i in range(count):
+            a,b=j*count+i,j*count+(i+1)%count
+            faces.append((a,b,b+count,a+count))
+    faces.append(tuple(range((len(rings)-1)*count,len(rings)*count)))
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(vertices,[],faces)
+    mesh.update()
+    obj = bpy.data.objects.new(name,mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.data.materials.append(mat)
+    obj.parent = parent
+    for polygon in mesh.polygons:
+        polygon.use_smooth = True
+    modifier = obj.modifiers.new("Continuous shell curvature","SUBSURF")
+    modifier.levels = 2
+    modifier.render_levels = 2
+
+
+def biomechanical_pass(upper, lower, shell, shock, hip, knee):
+    chitin = material("Gunmetal carapace",(.037,.052,.050),.60)
+    texture(chitin,(.016,.024,.024),(.045,.061,.055))
+    fiber = material("Dark tendon sheath",(.041,.068,.047),.25)
+    green = material("Green vascular highlights",(.075,.75,.11),.38,.65)
+    for i in range(5):
+        x = -1.43+i*.34
+        z = 3.29+i*.105
+        carapace_scale("Overlapping chitin lobe",(x-.18,-.42,z+.11),
+                       (x+.45,-.47,z-.32),.23,.105,chitin,shell)
+        loom("Carapace seam highlight",[(x-.12,-.493,z+.07),
+             (x+.03,-.518,z+.012),(x+.19,-.516,z-.115)],.010,green,shell)
+    for i in range(4):
+        x,z=.51+i*.23,3.03-i*.51
+        carapace_scale("Tapered shin scute",(x-.13,-.24,z+.17),
+                       (x+.32,-.26,z-.55),.24-i*.032,.095,chitin,lower)
+    for i in range(4):
+        y=-.41-i*.043
+        loom("Flexor tendon",[(-1.59,y,2.35),(-1.18,y-.03,2.31-i*.047),
+             (-.71,y-.03,2.45-i*.028),(-.24,y,2.68),(.06,y,2.94)],
+             .028-i*.003,fiber,upper)
+    loom("Green fluid return",[(-1.66,-.61,2.48),(-1.25,-.57,2.43),
+         (-.79,-.553,2.52),(-.53,-.52,2.65)],.018,green,upper)
+    for x,z,parent in ((hip[0],hip[1],None),(knee[0],knee[1],bpy.data.objects["03 | Bearing cap"])):
+        for i in range(3):
+            angle=.64+i*.38
+            p=(x+.18*math.cos(angle),z+.18*math.sin(angle))
+            pin("Green bearing telltale",*p,-.767,-.74,.018,green,parent)
+    loom("Pressure cartridge sheath",[(-.16,-.37,2.89),(.08,-.47,2.58),
+         (.36,-.46,2.26),(.48,-.39,2.03)],.030,fiber,shock)
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("folder",type=Path)
-    out=parser.parse_args(sys.argv[sys.argv.index("--")+1:]).folder.resolve()
+    parser.add_argument("--biomech",action="store_true")
+    args=parser.parse_args(sys.argv[sys.argv.index("--")+1:])
+    out=args.folder.resolve()
     out.mkdir(parents=True,exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     iron=material("Black oxide casting",(.055,.075,.073))
@@ -99,9 +167,22 @@ def main():
     pale=material("Old ivory ceramic",(.47,.38,.24),.35)
     lens=material("Amber inspection lamp",(.8,.12,.025),.15,3)
     floor=material("Dark stage",(.029,.041,.048),.24)
-    texture(iron,(.022,.035,.038),(.09,.12,.11))
-    texture(armor,(.06,.085,.075),(.23,.25,.20))
-    texture(brass,(.14,.055,.021),(.38,.22,.075))
+    if args.biomech:
+        texture(iron,(.009,.015,.021),(.025,.036,.044))
+        texture(armor,(.019,.027,.034),(.057,.069,.075))
+        texture(brass,(.017,.023,.026),(.059,.073,.073))
+        for mat,color,emission in (
+            (chrome,(.18,.23,.25),0),(hose,(.035,.066,.041),0),
+            (pale,(.052,.065,.067),0),(lens,(.075,.94,.15),2.2),
+        ):
+            shader=mat.node_tree.nodes.get("Principled BSDF")
+            shader.inputs["Base Color"].default_value=(*color,1)
+            shader.inputs["Emission Color"].default_value=(*color,1)
+            shader.inputs["Emission Strength"].default_value=emission
+    else:
+        texture(iron,(.022,.035,.038),(.09,.12,.11))
+        texture(armor,(.06,.085,.075),(.23,.25,.20))
+        texture(brass,(.14,.055,.021),(.38,.22,.075))
 
     upper=root("02 | Upper fork",(.23,0,.08))
     lower=root("04 | Lower leg",(.62,0,-.24))
@@ -185,6 +266,9 @@ def main():
         block("Armor grille", (x,-.462,z),(.083,.08,.19),iron,shell,.02)
     pin("Maintenance indicator",.44,3.64,-.52,-.46,.049,lens,shell)
 
+    if args.biomech:
+        biomechanical_pass(upper,lower,shell,shock,hip,knee)
+
     block("Stage",(0,0,-.16),(200,200,.2),floor,bevel=0)
     bpy.ops.object.camera_add(location=(.2,-10.5,6.15))
     cam=bpy.context.object
@@ -196,7 +280,8 @@ def main():
     scene.world=bpy.data.worlds.new("Studio")
     scene.world.color=(.14,.14,.14)
     light("Cold broad key",(-3,-5,8),(-.2,0,2.4),1800,(.69,.86,1),5.5)
-    light("Bronze rim",(4,4,7),(.1,0,2.6),2400,(1,.61,.33),4)
+    rim=(.48,.83,.68) if args.biomech else (1,.61,.33)
+    light("Rim light",(4,4,7),(.1,0,2.6),2400,rim,4)
     light("Front softbox",(3,-5,4),(0,0,2.4),500,(.7,1,.92),3)
     scene.frame_end=48
     scene.render.fps=24
@@ -209,15 +294,17 @@ def main():
     scene.render.threads_mode="FIXED"
     scene.render.threads=8
     scene.render.image_settings.file_format="PNG"
-    for frame, name, scale in ((1,"hound-leg-assembled",7.0),(48,"hound-leg-exploded",8.1)):
+    stem="hound-biomech-leg" if args.biomech else "hound-leg"
+    for frame, pose, scale in ((1,"assembled",7.0),(48,"exploded",8.1)):
         cam.data.ortho_scale=scale
         cam.data.keyframe_insert(data_path="ortho_scale",frame=frame)
         scene.frame_set(frame)
-        scene.render.filepath=str(out/(name+".png"))
+        scene.render.filepath=str(out/f"{stem}-{pose}.png")
         bpy.ops.render.render(write_still=True)
     scene.frame_set(1)
     scene.render.filepath="//leg-"
-    bpy.ops.wm.save_as_mainfile(filepath=str(out/"hound-front-leg-study.blend"))
+    scene_name="hound-biomech-leg.blend" if args.biomech else "hound-front-leg-study.blend"
+    bpy.ops.wm.save_as_mainfile(filepath=str(out/scene_name))
 
 
 if __name__=="__main__":
