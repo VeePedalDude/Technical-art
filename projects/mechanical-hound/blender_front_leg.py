@@ -150,11 +150,115 @@ def biomechanical_pass(upper, lower, shell, shock, hip, knee):
          (.36,-.46,2.26),(.48,-.39,2.03)],.030,fiber,shock)
 
 
+def add_wear(mat, exposed, oxide):
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    surface = nodes.get("Principled BSDF")
+    base = surface.inputs["Base Color"]
+    base_link = base.links[0]
+    old_color = base_link.from_socket
+    position = nodes.new("ShaderNodeTexCoord")
+    stretch = nodes.new("ShaderNodeVectorMath")
+    stretch.operation = "MULTIPLY"
+    stretch.inputs[1].default_value = (1.4, 13, 23)
+    noise = nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 12
+    noise.inputs["Detail"].default_value = 2
+    scratches = nodes.new("ShaderNodeValToRGB")
+    scratches.color_ramp.elements[0].position = .63
+    scratches.color_ramp.elements[0].color = (0,0,0,1)
+    scratches.color_ramp.elements[1].position = .76
+    scratches.color_ramp.elements[1].color = (1,1,1,1)
+    edge = nodes.new("ShaderNodeNewGeometry")
+    edge_mask = nodes.new("ShaderNodeMapRange")
+    edge_mask.inputs["From Min"].default_value = .51
+    edge_mask.inputs["From Max"].default_value = .56
+    mask = nodes.new("ShaderNodeMath")
+    mask.operation = "MAXIMUM"
+    corrosion = nodes.new("ShaderNodeMixRGB")
+    corrosion.inputs[1].default_value = (*oxide,1)
+    corrosion.inputs[2].default_value = (*exposed,1)
+    coverage = nodes.new("ShaderNodeMath")
+    coverage.operation = "MULTIPLY"
+    coverage.inputs[1].default_value = .34
+    worn = nodes.new("ShaderNodeMixRGB")
+    links.new(position.outputs["Object"],stretch.inputs[0])
+    links.new(stretch.outputs["Vector"],noise.inputs["Vector"])
+    links.new(noise.outputs["Fac"],scratches.inputs["Fac"])
+    links.new(edge.outputs["Pointiness"],edge_mask.inputs["Value"])
+    links.new(edge_mask.outputs[0],mask.inputs[0])
+    links.new(scratches.outputs["Color"],mask.inputs[1])
+    links.new(noise.outputs["Fac"],corrosion.inputs[0])
+    links.new(mask.outputs[0],coverage.inputs[0])
+    links.new(coverage.outputs[0],worn.inputs[0])
+    links.new(old_color,worn.inputs[1])
+    links.new(corrosion.outputs[0],worn.inputs[2])
+    links.remove(base_link)
+    links.new(worn.outputs[0],base)
+
+
+def siege_weathering(upper, lower, shell, shock, hip, knee):
+    iron = bpy.data.materials["Black oxide casting"]
+    enamel = bpy.data.materials["Ceramic enamel over cast steel"]
+    chitin = bpy.data.materials["Gunmetal carapace"]
+    alloy = bpy.data.materials["Brushed shaft steel"]
+    bronze = bpy.data.materials["Oxidized bronze"]
+    green = bpy.data.materials["Green vascular highlights"]
+    tarnish = material("Heat-darkened joining alloy",(.047,.022,.012),.57)
+    gasket = material("Graphite joint liner",(.012,.016,.016),.2)
+    for mat in (iron,enamel,chitin,bronze):
+        add_wear(mat,(.19,.21,.20),(.066,.027,.011))
+
+    plate("Forward brow blade",[(-.31,3.79),(-.09,4.04),(.38,3.99),
+          (1.09,3.60),(.65,3.60),(.39,3.42),(.16,3.68)],-.04,.65,iron,shell,.043)
+    for i in range(4):
+        x,z=-1.40+i*.31,3.49+i*.12
+        plate("Serrated chitin keel",[(x-.18,z-.17),(x-.28,z+.23),(x-.07,z+.17),
+              (x+.15,z+.02),(x+.34,z-.25),(x+.13,z-.23)],-.33,.135,chitin,shell,.029)
+    for i in range(5):
+        x,z=.56+i*.22,2.86-i*.45
+        plate("Shin spine",[(x-.10,z+.15),(x+.22,z+.25),(x+.30,z+.08),
+              (x+.39,z-.25),(x+.094,z-.10)],-.07,.38,iron,lower,.032)
+        if i < 3:
+            pin("Shin spine rivet",x+.16,z-.10,-.30,-.23,.041,alloy,lower)
+    for y in (-.23,.23):
+        plate("Hooked toe overlay",[(1.58,.39),(1.87,.49),(2.21,.34),
+              (2.52,.06),(2.31,.056),(2.11,.18),(1.89,.17)],y,.15,chitin,lower,.031)
+        plate("Exposed claw edge",[(2.205,.285),(2.52,.06),(2.31,.058),(2.18,.16)],
+              y,.156,alloy,lower,.014)
+
+    for i in range(6):
+        angle=i*math.tau/6
+        x,z=knee[0]+.31*math.cos(angle),knee[1]+.31*math.sin(angle)
+        pin("Knee sleeve keeper",x,z,.52,.65,.049,bronze,upper)
+    pin("Recessed hip liner",*hip,-.71,-.65,.26,gasket,None)
+    for x,z in ((-3.02,1.97),(-2.81,1.95),(-2.63,1.92)):
+        pin("Chassis skirt button",x,z,-.74,-.65,.047,bronze,None)
+    for i in range(3):
+        y=-.48-i*.069
+        loom("Pressure return trunk",[(-2.88,y,2.10),(-2.63,y-.11,1.81),
+            (-2.25,y-.14,1.87),(-2.09,y-.12,2.12),(-1.93,y-.09,2.30)],
+             .034,tarnish,None)
+        pin("Return bulkhead port",-1.93,2.30,y-.125,y-.067,.062,alloy,None)
+    for i in range(4):
+        t=i*.05
+        loom("Fine braided brake line",[(.68,-.37-t,2.96),(.64,-.46-t,2.65),
+             (.88,-.45-t,2.38),(1.10,-.36-t,2.04)],.016,bronze,lower)
+    loom("Cartridge charge trace",[(.04,-.482,2.72),(.19,-.512,2.57),
+         (.35,-.50,2.39),(.48,-.465,2.20)],.012,green,shock)
+    for x,z,parent in ((-2.81,2.73,None),(-.38,3.40,upper),(1.44,1.05,lower)):
+        for i in range(3):
+            loom("Exposed gouge",[(x+i*.026,-.686 if parent is None else -.294 if parent==lower else -.54,z-i*.023),
+                 (x+.07+i*.026,-.692 if parent is None else -.30 if parent==lower else -.545,z-.036-i*.023)],
+                 .005,alloy,parent)
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("folder",type=Path)
     parser.add_argument("--biomech",action="store_true")
+    parser.add_argument("--weathered",action="store_true",help="Use the battle-worn biomechanical variant")
     args=parser.parse_args(sys.argv[sys.argv.index("--")+1:])
+    args.biomech = args.biomech or args.weathered
     out=args.folder.resolve()
     out.mkdir(parents=True,exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -268,6 +372,8 @@ def main():
 
     if args.biomech:
         biomechanical_pass(upper,lower,shell,shock,hip,knee)
+    if args.weathered:
+        siege_weathering(upper,lower,shell,shock,hip,knee)
 
     block("Stage",(0,0,-.16),(200,200,.2),floor,bevel=0)
     bpy.ops.object.camera_add(location=(.2,-10.5,6.15))
@@ -294,8 +400,9 @@ def main():
     scene.render.threads_mode="FIXED"
     scene.render.threads=8
     scene.render.image_settings.file_format="PNG"
-    stem="hound-biomech-leg" if args.biomech else "hound-leg"
-    for frame, pose, scale in ((1,"assembled",7.0),(48,"exploded",8.1)):
+    stem="hound-biomech-leg-weathered" if args.weathered else "hound-biomech-leg" if args.biomech else "hound-leg"
+    exploded_scale=8.65 if args.weathered else 8.1
+    for frame, pose, scale in ((1,"assembled",7.0),(48,"exploded",exploded_scale)):
         cam.data.ortho_scale=scale
         cam.data.keyframe_insert(data_path="ortho_scale",frame=frame)
         scene.frame_set(frame)
@@ -303,7 +410,7 @@ def main():
         bpy.ops.render.render(write_still=True)
     scene.frame_set(1)
     scene.render.filepath="//leg-"
-    scene_name="hound-biomech-leg.blend" if args.biomech else "hound-front-leg-study.blend"
+    scene_name=f"{stem}.blend" if args.biomech else "hound-front-leg-study.blend"
     bpy.ops.wm.save_as_mainfile(filepath=str(out/scene_name))
 
 
