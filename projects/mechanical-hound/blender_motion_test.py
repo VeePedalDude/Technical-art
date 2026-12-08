@@ -78,9 +78,7 @@ def light(name, position, target, energy, color, size):
     aim(obj,target)
 
 
-def main():
-    output = Path(sys.argv[sys.argv.index("--")+1]).resolve()
-    output.mkdir(parents=True, exist_ok=True)
+def build_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     steel = material("Blackened steel", (0.12, 0.16, 0.17))
     armor = material("Dark oxide armor", (0.25, 0.29, 0.27))
@@ -150,6 +148,13 @@ def main():
     scene.render.threads_mode="FIXED"
     scene.render.threads=5
     scene.render.image_settings.file_format="PNG"
+    return scene
+
+
+def main():
+    output = Path(sys.argv[sys.argv.index("--")+1]).resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    scene = build_scene()
     scene.render.filepath=str(output / "frame-")
     scene.frame_set(1)
     bpy.ops.wm.save_as_mainfile(filepath=str(output / "hound-motion-test.blend"))
