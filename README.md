@@ -18,3 +18,15 @@ The servitor pass gives the chassis a lower stance, higher knees, hooked feet, r
 
 Keep renderer sources and workflow notes in Git. Put generated review files under `renders/` and use the output stem to identify the revision.
 
+## Blender schematic pass
+
+Run from the repository root. On Windows, use the full path to `blender.exe` if it is outside PATH. The composition step uses Python with Pillow and FFmpeg with libx264.
+
+```sh
+blender --background --python-exit-code 1 --python projects/mechanical-hound/blender_schematic.py -- renders/hound-schematic
+python projects/mechanical-hound/composite_schematic.py renders/hound-schematic
+```
+
+The first command writes the editable Blender scene, transparent viewport renders, and projected part anchors. The second writes the schematic animation and endpoint stills.
+
+Keep model and interface changes reviewable in source. Before publishing a revision, inspect both endpoint stills, count the three leg pairs, confirm leaders track their parts, and verify the encoded frame count and duration with FFprobe. Keep intermediate and final render files in the ignored `renders/` directory.
